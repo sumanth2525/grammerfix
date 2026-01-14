@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ATS Score Checker</title>
+
+  <!-- ----- Embedded CSS ----- -->
+  <style>
+    /* Base reset */
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      font-family: "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background: radial-gradient(circle at top left, #0f2027, #203a43, #2c5364);
+      color: #f5f5f5;
+    }
+
+    .container {
+      background: rgba(255, 255, 255, 0.07);
+      backdrop-filter: blur(6px);
+      border-radius: 1.5rem;
+      padding: 2.5rem 2rem;
+      width: clamp(320px, 90vw, 480px);
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+      box-shadow: 0 0 30px rgba(0, 0, 0, 0.25);
+    }
+
+    h1 {
+      text-align: center;
+      font-size: 1.8rem;
+    }
+
+    .file-label {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      background: rgba(255, 255, 255, 0.1);
+      padding: 1rem 1.25rem;
+      border: 2px dashed #ffffff55;
+      border-radius: 1rem;
+      cursor: pointer;
+      transition: background 0.25s ease;
+    }
+
+    .file-label:hover {
+      background: rgba(255, 255, 255, 0.18);
+    }
+
+    .file-label span {
+      font-weight: 500;
+    }
+
+    .file-label input {
+      display: none;
+    }
+
+    button {
+      padding: 0.8rem 1rem;
+      border: none;
+      border-radius: 0.75rem;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      background: #1abc9c;
+      color: #0f0f0f;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+
+    button:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    button:not(:disabled):hover {
+      transform: translateY(-2px);
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    .score-value {
+      font-size: 2.5rem;
+      font-weight: 800;
+      margin: 0.5rem 0 1rem;
+      text-shadow: 0 0 6px rgba(0, 0, 0, 0.25);
+    }
+
+    ul {
+      list-style: square inside;
+      font-size: 0.95rem;
+      line-height: 1.5;
+      max-height: 160px;
+      overflow-y: auto;
+    }
+  </style>
+</head>
+
+<body>
+  <main class="container">
+    <h1>ATS Score Checker</h1>
+
+    <!-- Resume upload -->
+    <label class="file-label">
+      <span>Upload Resume (.txt)</span>
+      <input type="file" id="resumeInput" accept=".txt,.docx,.pdf" />
+    </label>
+
+    <!-- Job‑description upload -->
+    <label class="file-label">
+      <span>Upload Job Description (.txt)</span>
+      <input type="file" id="jdInput" accept=".txt,.docx,.pdf" />
+    </label>
+
+    <!-- Trigger button -->
+    <button id="checkBtn" disabled>Check ATS Score</button>
+
+    <!-- Result panel -->
+    <section id="result" class="hidden">
+      <h2>Your ATS Score</h2>
+      <div id="scoreValue" class="score-value"></div>
+      <h3>Missing / Weak Keywords</h3>
+      <ul id="missingKeywords"></ul>
+    </section>
+  </main>
+
+  <!-- ----- Embedded JavaScript ----- -->
+  <script>
+    /************************************************
+     * Simple ATS‑style keyword matcher (client‑side)
+     * – Reads two text files (resume & job‑description)
+     * – Extracts keywords from JD (≥4 chars, not a stop‑word)
+     * – Calculates % of those keywords present in the resume
+     * – Lists up to 20 missing keywords
+     * NOTE: Works best with .txt inputs. For PDF/DOCX, add
+     *       a parser like pdf.js or docx4js.
+     ************************************************/
+
+    const resumeInput        = document.getElementById("resumeInput");
+    const jdInput            = document.getElementById("jdInput");
+    const checkBtn           = document.getElementById("checkBtn");
+    const resultSection      = document.getElementById("result");
+    const scoreValue         = document.getElementById("scoreValue");
+    const missingKeywordsList = document.getElementById("missingKeywords");
+
+    let resumeText = "";
+    let jdText     = "";
+
+    // Basic English stop‑words set
+    const stopwords = new Set([
+      "a","an","and","are","as","at","be","but","by","for","if","in","into",
+      "is","it","no","not","of","on","or","such","that","the","their","then",
+      "there","these","they","this","to","was","will","with"
+    ]);
+
+    function enableBtn() {
+      checkBtn.disabled = !(resumeText && jdText);
+    }
+
+    function readFile(file, callback) {
+      const reader = new FileReader();
+      reader.onload  = e => callback(e.target.result);
+      reader.onerror = () => alert("Error reading " + file.name);
+      reader.readAsText(file);
+    }
+
+    // Resume upload handler
+    resumeInput.addEventListener("change", e => {
+      const file = e.target.files[0];
+      if (file) {
+        readFile(file, txt => {
+          resumeText = txt.toLowerCase();
+          enableBtn();
+        });
+      }
+    });
+
+    // JD upload handler
+    jdInput.addEventListener("change", e => {
+      const file = e.target.files[0];
+      if (file) {
+        readFile(file, txt => {
+          jdText = txt.toLowerCase();
+          enableBtn();
+        });
+      }
+    });
+
+    // Extract unique keywords from text
+    function extractKeywords(text) {
+      return [...new Set(
+        text
+          .replace(/[^a-z\s]/g, " ")        // keep letters & spaces
+          .split(/\s+/)
+          .filter(w => w.length > 3 && !stopwords.has(w))
+      )];
+    }
+
+    // Calculate score & missing list
+    function calculateScore() {
+      const jdKeywords  = extractKeywords(jdText);
+      const resumeWords = new Set(
+        resumeText
+          .replace(/[^a-z\s]/g, " ")
+          .split(/\s+/)
+          .filter(Boolean)
+      );
+
+      let matches = 0;
+      const missing = [];
+
+      jdKeywords.forEach(kw => {
+        if (resumeWords.has(kw)) {
+          matches++;
+        } else {
+          missing.push(kw);
+        }
+      });
+
+      const score = jdKeywords.length ? (matches / jdKeywords.length) * 100 : 0;
+      return { score: Math.round(score), missing };
+    }
+
+    // Button click => show results
+    checkBtn.addEventListener("click", () => {
+      const { score, missing } = calculateScore();
+
+      scoreValue.textContent = score + "%";
+      missingKeywordsList.innerHTML = "";
+
+      if (missing.length) {
+        missing.slice(0, 20).forEach(kw => {
+          const li = document.createElement("li");
+          li.textContent = kw;
+          missingKeywordsList.appendChild(li);
+        });
+      } else {
+        const li = document.createElement("li");
+        li.textContent = "Great! All major keywords found.";
+        missingKeywordsList.appendChild(li);
+      }
+
+      resultSection.classList.remove("hidden");
+      resultSection.scrollIntoView({ behavior: "smooth" });
+    });
+  </script>
+</body>
+</html>
